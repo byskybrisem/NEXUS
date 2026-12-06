@@ -66,11 +66,11 @@ class Bootstrap(unittest.TestCase):
         repo = self.repo("R"); self.assertEqual(run(repo).returncode, 0)
         self.assertIn("PreToolUse", j.loads((repo / ".claude" / "settings.json").read_text())["hooks"])
         self.assertIn("PreToolUse", tomllib.loads((repo / ".codex" / "config.toml").read_text())["hooks"])
-        # AI-BRAIN'in kendi ayarları da PreToolUse + kalıcı NEXUS_NETWORK_AUTH taşır
+        # Standalone hook examples must provide PreToolUse without implicit network authentication.
         root = Path(__file__).resolve().parents[2]
-        mine = j.loads((root / ".claude" / "settings.json").read_text())
-        self.assertIn("PreToolUse", mine["hooks"]); self.assertEqual(mine["env"]["NEXUS_NETWORK_AUTH"], "1")
-        self.assertIn("PreToolUse", tomllib.loads((root / ".codex" / "config.toml").read_text())["hooks"])
+        mine = j.loads((root / "examples" / "claude" / "settings.json").read_text())
+        self.assertIn("PreToolUse", mine["hooks"]); self.assertNotIn("NEXUS_NETWORK_AUTH", mine["env"])
+        self.assertIn("PreToolUse", tomllib.loads((root / "examples" / "codex" / "config.toml").read_text())["hooks"])
 
     def test_olvex_untouched(self):
         repo = self.repo("OLVEX")

@@ -335,14 +335,15 @@ class ChildModelNotInherited(Repo):
 
 
 class ClaudeModelHookConfiguration(unittest.TestCase):
-    def test_ai_brain_hooks_enable_transcript_metadata_and_prefer_current_checkout(self):
-        settings = json.loads((Path(__file__).resolve().parents[2] / ".claude" / "settings.json").read_text())
+    def test_standalone_hooks_enable_transcript_metadata_and_prefer_current_checkout(self):
+        settings = json.loads((Path(__file__).resolve().parents[2] / "examples" / "claude" / "settings.json").read_text())
         self.assertEqual(settings["env"]["NEXUS_CLAUDE_TRANSCRIPT"], "1")
         for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop", "Stop"):
             commands = [h["command"] for group in settings["hooks"][event] for h in group["hooks"] if h["type"] == "command" and "/nexus/telemetry.py" in h["command"]]
             self.assertEqual(len(commands), 1, event)
             self.assertIn('for d in "${CLAUDE_PROJECT_DIR:-$PWD}"', commands[0], event)
-            self.assertIn("NEXUS_NETWORK_AUTH=1 NEXUS_CLAUDE_TRANSCRIPT=1 exec python3", commands[0], event)
+            self.assertIn("NEXUS_CLAUDE_TRANSCRIPT=1 exec python3", commands[0], event)
+            self.assertNotIn("NEXUS_NETWORK_AUTH=", commands[0], event)
 
     def test_pretooluse_collects_actual_transcript_model(self):
         import io
@@ -359,20 +360,20 @@ class CodexHookDiscovery(unittest.TestCase):
     def test_config_resolves_current_git_root_and_lifecycle_events(self):
         import subprocess
         import tomllib
-        cfg = tomllib.loads((Path(__file__).resolve().parents[2] / ".codex" / "config.toml").read_text())
+        cfg = tomllib.loads((Path(__file__).resolve().parents[2] / "examples" / "codex" / "config.toml").read_text())
         expected = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreModelRequest", "PostModelRequest", "SubagentStart", "SubagentStop", "SessionEnd", "Interrupt", "Stop"}
         self.assertEqual(set(cfg["hooks"]), expected)
         commands = {group["hooks"][0]["command"] for event in expected for group in cfg["hooks"][event]}
         self.assertEqual(len(commands), 1)
         command = commands.pop()
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "AI-BRAIN"
+            root = Path(tmp) / "NEXUS"
             nested = root / "nested"
             nested.mkdir(parents=True)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             (root / "nexus").mkdir()
             (root / "nexus" / "telemetry.py").write_text("import sys, json; print(json.dumps(sys.argv[1:]))")
-            env = {**os.environ, "AI_BRAIN_DIR": "", "HOME": tmp}
+            env = {**os.environ, "NEXUS_DIR": "", "HOME": tmp}
             result = subprocess.run(["sh", "-c", command], cwd=nested, env=env, text=True, capture_output=True, check=True)
             self.assertEqual(json.loads(result.stdout), ["auto", "codex"])
             self.assertEqual(result.stderr, "")

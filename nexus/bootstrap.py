@@ -18,14 +18,16 @@ CLAUDE_EVENTS = {
     "SessionStart": None, "SessionEnd": None, "UserPromptSubmit": None, "Stop": None,
     "SubagentStart": "*", "SubagentStop": "*", "PreToolUse": "*", "PostToolUse": "*", "PostToolUseFailure": "*",
 }
-CODEX_EVENTS = {"SessionStart": None, "UserPromptSubmit": None, "Stop": None, "PreToolUse": "*", "PostToolUse": "*", "PostModelRequest": None}  # PreToolUse: Codex hook şemasında desteklenir (openai/codex HookEventsToml)
+CODEX_EVENTS = {"SessionStart": None, "UserPromptSubmit": None, "Stop": None, "PreToolUse": "*", "PostToolUse": "*", "PostModelRequest": None, "PreModelRequest": None, "SubagentStart": None, "SubagentStop": None, "SessionEnd": None, "Interrupt": None}
 
 
 def command(src):
-    # AI-BRAIN yeri: AI_BRAIN_DIR, depo yanı, ev dizini. Bulunamazsa sessizce boş JSON yazar (oturumu bloklamaz).
-    dirs = '"$AI_BRAIN_DIR" "${CLAUDE_PROJECT_DIR:-$PWD}/../AI-BRAIN" "$HOME/AI-BRAIN" /home/user/AI-BRAIN'
-    return (f'for d in {dirs}; do if [ -f "$d/nexus/telemetry.py" ]; then exec python3 "$d/nexus/telemetry.py" auto {src}; fi; done; '
-            "echo '{}'")
+    # Resolve the standalone checkout, never silently fall back to a private AI-BRAIN installation.
+    if src == "claude":
+        return "for d in \"${CLAUDE_PROJECT_DIR:-$PWD}\" \"$NEXUS_DIR\" \"${CLAUDE_PROJECT_DIR:-$PWD}/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then NEXUS_CLAUDE_TRANSCRIPT=1 exec python3 \"$d/nexus/telemetry.py\" auto claude; fi; done; echo '{}'"
+    if src == "codex":
+        return "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+    raise ValueError("unknown agent source")
 
 
 def has_nexus(groups):

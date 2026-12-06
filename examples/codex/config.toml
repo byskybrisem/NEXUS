@@ -1,0 +1,69 @@
+[hooks]
+
+[[hooks.SessionStart]]
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.UserPromptSubmit]]
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.PreToolUse]]
+matcher = "*"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.PostToolUse]]
+matcher = "*"
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.PostModelRequest]]
+[[hooks.PostModelRequest.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.PreModelRequest]]
+[[hooks.PreModelRequest.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.SubagentStart]]
+[[hooks.SubagentStart.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.SubagentStop]]
+[[hooks.SubagentStop.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.SessionEnd]]
+[[hooks.SessionEnd.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
+
+[[hooks.Interrupt]]
+[[hooks.Interrupt.hooks]]
+type = "command"
+command = "root=\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"$PWD\")\"; for d in \"$root\" \"$NEXUS_DIR\" \"$root/../NEXUS\" \"$HOME/NEXUS\"; do if [ -n \"$d\" ] && [ -f \"$d/nexus/telemetry.py\" ]; then exec python3 \"$d/nexus/telemetry.py\" auto codex; fi; done; echo '{}'"
+timeout = 5
