@@ -1,0 +1,9 @@
+{
+  "id": "ai-brain-nexus",
+  "name": "AI-BRAIN NEXUS",
+  "version": "0.9.2",
+  "minAppVersion": "1.7.2",
+  "description": "Live 3D operations center for AI-BRAIN agents.",
+  "author": "AI-BRAIN",
+  "isDesktopOnly": false
+}

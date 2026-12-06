@@ -1,5 +1,52 @@
 # NEXUS
 
-Real-time 3D observability for AI coding agents. This repository is being prepared as a standalone open-source edition of NEXUS 4.5.2.
+**Real-time 3D observability for AI coding agents.** NEXUS visualizes actual agent activity, model usage, file operations, tests, and agent-to-agent interactions as a live 3D operations center.
 
-The original private AI-BRAIN workspace and production deployment remain independent. No private workspace data or credentials belong here.
+This standalone edition is based on NEXUS 4.5.2. It includes a browser PWA, an Obsidian plugin, Claude Code and Codex telemetry adapters, and a self-hosted Cloudflare Worker with SQLite Durable Objects. No LLM API calls are required for monitoring.
+
+## Features
+
+- Live project graphs, agents and subagents, model and effort indicators, file read/write animations, test events and errors.
+- WebSocket streaming to the PWA and Obsidian from the same event store.
+- Optional graph synchronization of your own vault and code indexes.
+- Authenticated agent messaging via NEXUS Link.
+- Privacy-oriented metadata allowlists and filtering; unavailable measurements are not fabricated.
+
+## Local development
+
+Requirements: Node.js 22, npm, Python 3.
+
+```bash
+cd nexus
+npm ci
+npm run build
+npm test
+npm run test:e2e
+```
+
+Generate separate random 48-character hexadecimal keys for ingestion and viewing:
+
+```bash
+python3 -c "import secrets; print('INGEST_KEY='+secrets.token_hex(24)); print('VIEW_KEY='+secrets.token_hex(24))" > .dev.vars
+npm run dev
+```
+
+Open http://127.0.0.1:8787 and authenticate with your local VIEW_KEY. Keep both keys private. Never reuse a production key.
+
+## Agent integration
+
+Set AI_BRAIN_DIR to the absolute path of this repository (the legacy variable name is retained for compatibility). From the repository root, run `python3 nexus/bootstrap.py apply /path/to/your/project` only on a project you own and wish to monitor. Review the generated Claude and Codex hook configuration and approve hooks manually when required. Set NEXUS_INGEST_KEY and NEXUS_INGEST_URL (default http://127.0.0.1:8787/api/events) in the agent environment. The telemetry client accepts explicit HTTPS endpoints or loopback HTTP. Link clients use NEXUS_LINK_URL and their own NEXUS_LINK_KEY. Optional graph sync reads a vault you choose via --vault; graph metadata includes filenames and relationships, so review its output before sending.
+
+## Obsidian
+
+Run `cd nexus && npm ci && node build.mjs --obsidian` from the repository root. Follow [plugin installation](nexus/obsidian/INSTALL.md). Configure your own WebSocket URL in the plugin settings before connecting to a deployed server. Viewing keys and the chosen endpoint are held in session memory. Do not use an unrelated server.
+
+## Self-hosting
+
+Use your own Cloudflare account and a new Worker name, configured in nexus/wrangler.toml. From nexus/, use `npx wrangler secret put INGEST_KEY` and `npx wrangler secret put VIEW_KEY` to set separate credentials, then `npm run build && npx wrangler deploy`. Optional Link keys and GitHub webhook secrets must also be independently configured. Do not deploy against an existing Worker without reviewing migrations. Use your own HTTPS endpoint for the agents and its wss://host/native endpoint for Obsidian.
+
+## Privacy and scope
+
+The private workspace, existing production deployment, original project notes, activity logs, pre-approved private hook settings, screenshots and generated binaries are not part of this release. The repository is a source-only standalone edition. Some original labels and Turkish developer documentation are retained. Personal project integrations are not automatically installed. See [technical overview](nexus/README.md), [NEXUS Link](nexus/LINK.md), and [LICENSE](LICENSE).
+
+CI verifies the build, unit tests and local Worker integration tests. See the Actions tab for actual results.

@@ -1,0 +1,27 @@
+name: NEXUS CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nexus
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: nexus/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: node build.mjs --obsidian
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npx wrangler deploy --dry-run --outdir /tmp/nexus-dry

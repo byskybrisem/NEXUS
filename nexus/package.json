@@ -1,0 +1,20 @@
+{
+  "name": "ai-brain-nexus-server",
+  "version": "4.5.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"tests/*.test.mjs\" && python3 -m unittest discover -s tests -p 'test_*.py' -v",
+    "dev": "npm run build && wrangler dev -c wrangler.dev.toml --local --port 8787",
+    "test:e2e": "node --test --test-timeout=90000 tests/worker.e2e.mjs"
+  },
+  "dependencies": {
+    "d3-force-3d": "3.0.6",
+    "three": "0.152.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10",
+    "wrangler": "^4"
+  }
+}
