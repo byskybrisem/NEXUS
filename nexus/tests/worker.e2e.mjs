@@ -4,7 +4,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -157,9 +157,32 @@ test("GitHub webhook: imzalı PR ve CI olayları yalnız meta olarak kabul edili
   assert.ok(!JSON.stringify(gh).includes("GİZLİ"));
 });
 
-test("bilgi ağı: gerçek kasa grafiği yüklenir, yetkili okunur, WS'te snapshot'tan önce gelir, değişimde yayınlanır", async () => {
+// Deterministic synthetic vault: exercises the real parser and a large graph without private project data.
+function createDemoVault(vault) {
+  mkdirSync(vault, { recursive: true });
+  mkdirSync(join(vault, "brain-index"), { recursive: true });
+  writeFileSync(join(vault, "brain-index", "projects.json"), JSON.stringify({projects: {DEMOAPP: {dir: "demoapp"}, DEMOTOOL: {dir: "demotool"}, DEMOLIB: {dir: "demolib"}}}));
+  const projects = ["DEMOAPP", "DEMOTOOL", "DEMOLIB", "OLVEX"];
+  for (const project of projects) {
+    const dir = join(vault, project, "CODE-GRAPH");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(vault, project, "HANDOFF.md"), "# Synthetic project\n");
+    const size = project === "OLVEX" ? 2 : 140;
+    const name = i => project + "-node-" + i;
+    for (let i = 0; i < size; i++) {
+      const path = i === 0 ? "app/index.tsx" : "src/module-" + i + ".ts";
+      const links = Array.from({length: Math.min(4, size - 1)}, (_, j) => "- [[" + name((i+j+1)%size) + "]] - relationship [EXTRACTED]").join("\n");
+      writeFileSync(join(dir, name(i) + ".md"), "---\nsource_file: \"" + path + "\"\ntype: \"code\"\n---\n# Node\n\n## Connections\n" + links + "\n");
+    }
+  }
+  writeFileSync(join(vault, "Overview.md"), "[[DEMOAPP/HANDOFF]] [[DEMOTOOL/HANDOFF]] [[OLVEX/HANDOFF]]\n");
+}
+
+test("bilgi ağı: örnek kasa grafiği yüklenir, yetkili okunur, WS'te snapshot'tan önce gelir, değişimde yayınlanır", async () => {
   const out = join(persist, "graph.json");
-  execFileSync("python3", [join(root, "graph_sync.py"), "--vault", join(root, ".."), "--out", out], { stdio: "ignore" });
+  const vault = join(persist, "demo-vault");
+  createDemoVault(vault);
+  execFileSync("python3", [join(root, "graph_sync.py"), "--vault", vault, "--out", out], { stdio: "ignore" });
   const body = JSON.parse((await import("node:fs")).readFileSync(out, "utf8"));
   assert.ok(body.graphs.length >= 4);
   const r = await post("/api/graph", body, { Authorization: "Bearer " + KEYS.INGEST_KEY });
@@ -190,30 +213,30 @@ test("bilgi ağı: gerçek kasa grafiği yüklenir, yetkili okunur, WS'te snapsh
 
   const n0 = msgs.length;
   const changed = structuredClone(body);
-  const g0 = changed.graphs.find((x) => x.project === "PAYTIME");
-  g0.nodes.push({ path: "PAYTIME/yeni-dosya.ts", kind: "code", label: "yeni-dosya.ts" });
+  const g0 = changed.graphs.find((x) => x.project === "DEMOTOOL");
+  g0.nodes.push({ path: "DEMOTOOL/yeni-dosya.ts", kind: "code", label: "yeni-dosya.ts" });
   g0.hash = "c0ffee00c0ffee00c0ff";
   await post("/api/graph", changed, { Authorization: "Bearer " + KEYS.INGEST_KEY });
   const live = await until(() => msgs.slice(n0).find((m) => m.type === "graph"));
-  assert.equal(live.project, "PAYTIME");
-  assert.ok(live.nodes.some((n) => n.path === "PAYTIME/yeni-dosya.ts"));
+  assert.equal(live.project, "DEMOTOOL");
+  assert.ok(live.nodes.some((n) => n.path === "DEMOTOOL/yeni-dosya.ts"));
   assert.equal(msgs.slice(n0).filter((m) => m.type === "graph").length, 1); // yalnız değişen proje yayınlandı
   ws.close();
 });
 
-test("canonical proje: fabrikator/… olayı FABRIKATOR düğüm yoluna yazılır ve ağda olmayan yeni dosya kalıcı kalır", async () => {
+test("canonical proje: demoapp/… olayı DEMOAPP düğüm yoluna yazılır ve ağda olmayan yeni dosya kalıcı kalır", async () => {
   const r = await ingest([
-    { id: "can1", src: "claude", op: "read", path: "fabrikator/app/index.tsx", project: "fabrikator", at: iso(), session: S },
-    { id: "can2", src: "claude", op: "write", path: "fabrikator/app/tamamen-yeni.tsx", project: "fabrikator", at: iso(), session: S },
+    { id: "can1", src: "claude", op: "read", path: "demoapp/app/index.tsx", project: "demoapp", at: iso(), session: S },
+    { id: "can2", src: "claude", op: "write", path: "demoapp/app/tamamen-yeni.tsx", project: "demoapp", at: iso(), session: S },
   ]);
   assert.equal((await r.json()).accepted, 2);
   const cookie = (await post("/api/login", { key: KEYS.VIEW_KEY }, { Origin: BASE })).headers.get("set-cookie").split(";")[0];
   const h = await (await fetch(BASE + "/api/history", { headers: { Cookie: cookie } })).json();
   const mine = h.events.filter((e) => e.id === "can1" || e.id === "can2");
-  assert.deepEqual(mine.map((e) => [e.project, e.path]), [["FABRIKATOR", "FABRIKATOR/app/index.tsx"], ["FABRIKATOR", "FABRIKATOR/app/tamamen-yeni.tsx"]]);
-  assert.ok(!h.projects.some((p) => p.name === "fabrikator"));
-  const g = (await (await fetch(BASE + "/api/graph", { headers: { Cookie: cookie } })).json()).graphs.find((x) => x.project === "FABRIKATOR");
-  assert.deepEqual(g.seen, ["FABRIKATOR/app/tamamen-yeni.tsx"]); // index.tsx ağda var → seen'e yazılmaz
+  assert.deepEqual(mine.map((e) => [e.project, e.path]), [["DEMOAPP", "DEMOAPP/app/index.tsx"], ["DEMOAPP", "DEMOAPP/app/tamamen-yeni.tsx"]]);
+  assert.ok(!h.projects.some((p) => p.name === "demoapp"));
+  const g = (await (await fetch(BASE + "/api/graph", { headers: { Cookie: cookie } })).json()).graphs.find((x) => x.project === "DEMOAPP");
+  assert.deepEqual(g.seen, ["DEMOAPP/app/tamamen-yeni.tsx"]); // index.tsx ağda var → seen'e yazılmaz
 });
 
 // ---- NEXUS LINK ----
