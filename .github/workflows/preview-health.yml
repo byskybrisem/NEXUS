@@ -1,0 +1,22 @@
+name: Verify isolated preview
+on:
+  push:
+    branches: [preview-build]
+    paths: ['.github/workflows/preview-health.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify deployed preview without credentials
+        run: |
+          set -euo pipefail
+          base=https://nexus-oss-preview.deneme5dy.workers.dev
+          curl -fsS --retry 3 "$base/health" | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["service"]=="nexus"; print(d)'
+          curl -fsS "$base/" -o /tmp/nexus.html
+          curl -fsS "$base/app.js" -o /tmp/nexus.js
+          test "$(wc -c </tmp/nexus.js)" -gt 100000
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/history")" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/api/events" -H 'Content-Type: application/json' -d '[]')" = 401
+          echo 'Preview health, application bundle and unauthorized access checks passed.'
