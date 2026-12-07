@@ -100,6 +100,7 @@ def main():
     parser.add_argument("project", nargs="?", type=Path, default=Path.cwd())
     parser.add_argument("--port",type=int,default=8797)
     parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--no-index",action="store_true")
     args=parser.parse_args()
     if os.name != "posix":
         parser.exit(2,"Use Linux, macOS or WSL. Native Windows is not supported by this installer.\n")
@@ -147,7 +148,7 @@ def main():
                 time.sleep(.5)
             else:
                 raise RuntimeError("Local Worker did not become ready; see "+str(log))
-            connect.install(root,base,keys["INGEST_KEY"])
+            connect.install(root,base,keys["INGEST_KEY"],auto_index=not args.no_index)
             print(f"NEXUS READY: {base}",flush=True)
             print("Viewing key: "+keys["VIEW_KEY"],flush=True)
             print("Restart Claude Code/Codex and review or approve the new project hooks when prompted.",flush=True)

@@ -32,6 +32,10 @@ If NEXUS is already cloned, simply run `python3 "$HOME/NEXUS/nexus/quickstart.py
 
 The installer refuses to replace an existing NEXUS hook setup or modify the private AI-BRAIN workspace. It does not install Claude Code or Codex themselves, change system packages, or grant agent trust automatically. Native Windows is not supported by this shell-based installation path.
 
+## Automatic project indexing
+
+New `quickstart.py` and `connect.py install` installations enable a project-local index by default. The installer scans supported Git-tracked and non-ignored source/document paths; agent session start/end and supported tool completion hooks refresh it. Only changed files are re-parsed using a local metadata cache. Python imports are parsed with AST; common static relative JavaScript/TypeScript imports are matched on a best-effort basis. Dynamic imports, aliases and other language dependency resolution are not supported yet. Graphs are bounded to 4,000 files and 20,000 edges, with additional byte limits. Ignored paths, hidden/credential-like paths, dependencies, build outputs and symlinks are excluded. Only relative filenames and relationships are transmitted to your configured NEXUS server; source text and prompts stay local. No LLM calls. Use `--no-index` to disable automatic indexing. Existing profiles must be reinstalled explicitly to enable it. Each update replaces only the selected project graph, not other projects. Filesystem changes outside agent sessions are picked up at the next qualifying hook or reinstall; this is not a continuous file watcher.
+
 ## Architecture
 
 ```mermaid

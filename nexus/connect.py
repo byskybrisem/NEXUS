@@ -54,7 +54,7 @@ def configured_commands(root):
                     if "nexus/telemetry.py" in cmd or "nexus-telemetry.py" in cmd or "nexus/connect.py" in cmd:
                         yield cmd
 
-def install(root, url, key):
+def install(root, url, key, auto_index=True):
     root = root.resolve(strict=True)
     if root.name.casefold() in {"ai-brain", "olvex"} or not (root / ".git").exists():
         raise ValueError("Choose a separate Git project; private AI-BRAIN and OLVEX are not modified.")
@@ -71,7 +71,7 @@ def install(root, url, key):
     with tempfile.NamedTemporaryFile(mode="w", dir=p.parent, delete=False) as f:
         tmp = Path(f.name)
         os.fchmod(f.fileno(), 0o600)
-        json.dump({"project": str(root), "endpoint": url, "key": key}, f)
+        json.dump({"project": str(root), "endpoint": url, "key": key, "auto_index": bool(auto_index)}, f)
     try:
         tmp.replace(p)
     finally:
@@ -82,6 +82,13 @@ def install(root, url, key):
         bootstrap.apply(root)
     finally:
         bootstrap.command = original
+    if auto_index:
+        try:
+            from project_index import sync
+            result = sync(root, p, force=True)
+            print("Project index: " + json.dumps(result))
+        except (OSError, ValueError, RuntimeError, ImportError, KeyError, subprocess.SubprocessError):
+            print("Project index not ready; agent hooks will retry.")
     print("Connection installed. Restart your agent, review/approve the new project hooks, and open NEXUS.")
 
 def run_hook(root, src, adapter):
@@ -107,6 +114,14 @@ def run_hook(root, src, adapter):
             env["NEXUS_CLAUDE_TRANSCRIPT"] = "0"
         subprocess.run([sys.executable, str(adapter), "auto", src], input=raw, env=env,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        event = data.get("hook_event_name")
+        if cfg.get("auto_index") is True and (event in ("SessionStart", "SessionEnd", "Stop") or
+                (event == "PostToolUse" and data.get("tool_name") in ("Write", "Edit", "MultiEdit", "apply_patch", "Bash"))):
+            cmd = [sys.executable, str(HERE / "project_index.py"), str(root), "--profile", str(p)]
+            if event in ("SessionEnd", "Stop"):
+                cmd.append("--force")
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, close_fds=True)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         pass  # monitoring must not break the coding agent
     print("{}")
@@ -117,6 +132,7 @@ def main():
     setup = sub.add_parser("install")
     setup.add_argument("project", type=Path)
     setup.add_argument("--url", required=True)
+    setup.add_argument("--no-index", action="store_true", help="Disable automatic project graph uploads")
     hook = sub.add_parser("hook")
     hook.add_argument("--project", type=Path, required=True)
     hook.add_argument("--source", choices=("claude", "codex"), required=True)
@@ -126,7 +142,7 @@ def main():
         run_hook(a.project, a.source, a.adapter)
     else:
         try:
-            install(a.project, a.url, os.environ.get("NEXUS_CONNECT_KEY") or getpass.getpass("Ingest key (not echoed): "))
+            install(a.project, a.url, os.environ.get("NEXUS_CONNECT_KEY") or getpass.getpass("Ingest key (not echoed): "), auto_index=not a.no_index)
         except (OSError, ValueError, TypeError, KeyError) as exc:
             parser.exit(2, f"Connection not installed: {exc}\n")
 

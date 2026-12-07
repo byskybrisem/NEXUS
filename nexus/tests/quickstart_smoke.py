@@ -21,6 +21,9 @@ def main():
         project.mkdir()
         subprocess.run(["git","init","-q",str(project)],check=True)
         (project/"README.md").write_text("Synthetic quickstart project\n")
+        (project/"main.py").write_text("import helper\n")
+        (project/"helper.py").write_text("x=1\n")
+        (project/".env").write_text("PRIVATE=never-send\n")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))
             port=sock.getsockname()[1]
@@ -51,6 +54,13 @@ def main():
                 req=urllib.request.Request(base+"/api/login",data=json.dumps({"key":keys["VIEW_KEY"]}).encode(),headers={"Content-Type":"application/json","Origin":base})
                 with urllib.request.urlopen(req,timeout=5) as res:
                     cookie=res.headers["Set-Cookie"].split(";")[0]
+                req=urllib.request.Request(base+"/api/graph",headers={"Cookie":cookie})
+                with urllib.request.urlopen(req,timeout=5) as res:
+                    graph=next(g for g in json.load(res)["graphs"] if g["project"]=="QuickstartDemo")
+                paths=[n["path"] for n in graph["nodes"]]
+                assert "QuickstartDemo/main.py" in paths and "QuickstartDemo/helper.py" in paths
+                assert not any(".env" in p for p in paths)
+                assert any(paths[e[0]]=="QuickstartDemo/main.py" and paths[e[1]]=="QuickstartDemo/helper.py" for e in graph["edges"])
                 for source,cfg in (("claude",claude),("codex",codex)):
                     sid="quickstart-"+source
                     for event,extra in (("SessionStart",{"model":"claude-sonnet-5-5" if source=="claude" else "gpt-5.1-codex"}),("PostToolUse",{"tool_name":"Read","tool_input":{"file_path":str(project/"README.md")}}),("SessionEnd",{})):
