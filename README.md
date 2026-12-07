@@ -1,8 +1,16 @@
-# NEXUS
+# NEXUS — AI Agent Mission Control
+
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![CI](https://github.com/byskybrisem/NEXUS/actions/workflows/nexus-tests.yml/badge.svg)](https://github.com/byskybrisem/NEXUS/actions/workflows/nexus-tests.yml)
 
 **Real-time 3D observability for AI coding agents.** NEXUS visualizes actual agent activity, model usage, file operations, tests, and agent-to-agent interactions as a live 3D operations center.
 
 This standalone edition is based on NEXUS 4.5.2. It includes a browser PWA, an Obsidian plugin, Claude Code and Codex telemetry adapters, and a self-hosted Cloudflare Worker with SQLite Durable Objects. No LLM API calls are required for monitoring.
+
+## Why NEXUS?
+
+AI coding agents increasingly work in parallel, but terminal logs make it difficult to see who is doing what, which model actually ran, and whether tests succeeded. NEXUS turns structured lifecycle events into an interactive 3D mission control center. It is a self-hostable observability tool, not an autonomous coding agent or a model proxy.
+
+**Try the interactive demo:** [NEXUS replay](https://nexus-oss-preview.deneme5dy.workers.dev/?demo=1). The demo uses explicitly labeled synthetic events and does not connect to private projects or collect viewer telemetry. Real installations show only events received from configured agents.
 
 ## Features
 
@@ -23,6 +31,22 @@ git clone https://github.com/byskybrisem/NEXUS.git "$HOME/NEXUS" && python3 "$HO
 If NEXUS is already cloned, simply run `python3 "$HOME/NEXUS/nexus/quickstart.py" "$PWD"`. The command installs locked dependencies, builds the web application and Obsidian plugin, generates private keys outside Git, starts a loopback-only Worker on port 8797, installs project-scoped Claude/Codex hooks, and opens the dashboard in your browser. Copy the viewing key printed in the terminal into the dashboard, then restart your agent and approve its new hooks if prompted. Keep the terminal open; Ctrl+C stops the local server. Use `--port 8798` if necessary or `--no-browser` in a headless environment. The default local instance is not reachable from another device; use self-hosting for phone/cloud-agent access.
 
 The installer refuses to replace an existing NEXUS hook setup or modify the private AI-BRAIN workspace. It does not install Claude Code or Codex themselves, change system packages, or grant agent trust automatically. Native Windows is not supported by this shell-based installation path.
+
+## Architecture
+
+```mermaid
+flowchart LR
+ A[Claude Code / Codex] -->|Opt-in lifecycle hooks| B[Metadata-only adapter]
+ B -->|Authenticated HTTPS| C[Cloudflare Worker / local runtime]
+ C --> D[(SQLite Durable Object)]
+ D -->|WebSocket| E[3D PWA]
+ D -->|WebSocket| F[Obsidian plugin]
+ G[Grok Build - planned] -.-> B
+```
+
+## Grok Build integration
+
+Grok Build is the next planned provider. Its documented terminal lifecycle hooks make a native adapter feasible. See [integration roadmap](ROADMAP.md). Claude Code and Codex are supported now; Grok Build compatibility is not yet implemented or verified. NEXUS does not require a paid model subscription to monitor existing agents.
 
 ## Local development
 
@@ -73,4 +97,8 @@ Use your own Cloudflare account and a new Worker name, configured in nexus/wrang
 
 The private workspace, existing production deployment, original project notes, activity logs, pre-approved private hook settings, screenshots and generated binaries are not part of this release. The repository is a source-only standalone edition. Some original labels and Turkish developer documentation are retained. Personal project integrations are not automatically installed. See [technical overview](nexus/README.md), [NEXUS Link](nexus/LINK.md), and [LICENSE](LICENSE).
 
-CI verifies the build, unit tests and local Worker integration tests. See the Actions tab for actual results.
+CI verifies builds, unit tests, Worker integration, and a clean-project installation. [Verified baseline: 202 automated tests passed, one private-vault test skipped, plus quickstart smoke](https://github.com/byskybrisem/NEXUS/actions/runs/47729111584). Automated hook fixtures are not a substitute for testing actual third-party agent sessions.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [ROADMAP.md](ROADMAP.md). MIT licensed; independent project, not affiliated with any model provider.

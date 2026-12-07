@@ -11,7 +11,7 @@ const clock24 = (ms) => new Date(ms).toLocaleTimeString("tr-TR");
 
 // Ortak 3D çekirdek: PWA ve Obsidian aynı fonksiyonu kullanır.
 // makeConnection(handlers) → Connection; probe/login yalnız PWA'da vardır.
-export function mountNexus(root, { makeConnection, login, onDispose, openNote, quality } = {}) {
+export function mountNexus(root, { makeConnection, login, onDispose, openNote, quality, demo = false } = {}) {
   if (!document.getElementById("nx-style")) { const st = el("style"); st.id = "nx-style"; st.textContent = CSS; document.head.appendChild(st); }
   root.classList.add("nx-root");
   const canvas = el("canvas", "nx-canvas"); canvas.setAttribute("aria-label", "NEXUS 3D operasyon grafiği");
@@ -20,6 +20,7 @@ export function mountNexus(root, { makeConnection, login, onDispose, openNote, q
   const btns = el("div", "nx-btns"), fitBtn = el("button", "nx-btn", "⌖"), feedBtn = el("button", "nx-btn", "≡");
   fitBtn.title = "Sığdır"; feedBtn.title = "Olay akışı"; fitBtn.setAttribute("aria-label", "Sığdır"); feedBtn.setAttribute("aria-label", "Olay akışı");
   btns.append(fitBtn, feedBtn); top.append(brand, pill, metrics, btns);
+  if (demo) { brand.textContent = "NEXUS · DEMO"; brand.title = "Synthetic event replay — no real account data"; }
   const roster = el("div", "nx-roster"); roster.setAttribute("aria-live", "polite");
   const empty = el("div", "nx-empty", "Henüz gerçek olay yok. Bir ajan oturumu başladığında ajanlar, dosyalar ve ışık akışları burada belirir.");
   const feed = el("aside", "nx-feed"), drawer = el("aside", "nx-drawer");
@@ -68,8 +69,8 @@ export function mountNexus(root, { makeConnection, login, onDispose, openNote, q
     const { state, attempt } = connState;
     const last = store.lastEventAt ? ` · ${ago(store.now() - store.lastEventAt)}` : "";
     pill.dataset.s = state;
-    pill.textContent = { open: "CANLI", connecting: "bağlanıyor", retrying: `yeniden bağlanıyor${attempt ? " (" + attempt + ")" : ""}`, unauthorized: "kilitli", closed: "kesildi" }[state] + (state === "open" ? last : "");
-    pill.title = state === "open" ? "WebSocket bağlı. Son olay yaşı etkinliğin sürdüğünü kanıtlamaz." : "Bağlantı yok; gösterilen veriler son anlık görüntüdür.";
+    pill.textContent = { open: demo ? "SIMULATED" : "CANLI", connecting: "bağlanıyor", retrying: `yeniden bağlanıyor${attempt ? " (" + attempt + ")" : ""}`, unauthorized: "kilitli", closed: "kesildi" }[state] + (state === "open" ? last : "");
+    pill.title = demo ? "Synthetic replay only — no live agents, credentials or private data." : state === "open" ? "WebSocket bağlı. Son olay yaşı etkinliğin sürdüğünü kanıtlamaz." : "Bağlantı yok; gösterilen veriler son anlık görüntüdür.";
   }
   function renderMetrics() {
     const c = store.connectionCounts(), tk = store.tokenTotals();
