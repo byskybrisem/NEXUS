@@ -484,7 +484,10 @@ test("standalone installer: generated Claude and Codex hooks deliver to the isol
     fire("SessionStart",{model:source==="claude"?"claude-sonnet-5-5":"gpt-5.1-codex"});
     fire("PostToolUse",{tool_name:"Read",tool_input:{file_path:join(project,"README.md")}});
     fire("SessionEnd");
-    const hist = await (await fetch(BASE+"/api/history",{headers:{Authorization:"Bearer "+KEYS.VIEW_KEY}})).json();
+    const login = await post("/api/login",{key:KEYS.VIEW_KEY},{Origin:BASE});
+    assert.equal(login.status,200);
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const hist = await (await fetch(BASE+"/api/history",{headers:{Cookie:cookie}})).json();
     const {createHash} = await import("node:crypto");
     const id = createHash("sha256").update(sid).digest("hex").slice(0,20);
     const events = hist.events.filter(x=>x.session===id && x.src===source);
