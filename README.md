@@ -12,6 +12,18 @@ This standalone edition is based on NEXUS 4.5.2. It includes a browser PWA, an O
 - Authenticated agent messaging via NEXUS Link.
 - Privacy-oriented metadata allowlists and filtering; unavailable measurements are not fabricated.
 
+## Quick start — one command
+
+From the Git project you want to monitor, run this in a Linux/macOS terminal (or WSL). Prerequisites: Git, Node.js 22+, npm and Python 3.11+. No Cloudflare account or API key is required for local use.
+
+```bash
+git clone https://github.com/byskybrisem/NEXUS.git "$HOME/NEXUS" && python3 "$HOME/NEXUS/nexus/quickstart.py" "$PWD"
+```
+
+If NEXUS is already cloned, simply run `python3 "$HOME/NEXUS/nexus/quickstart.py" "$PWD"`. The command installs locked dependencies, builds the web application and Obsidian plugin, generates private keys outside Git, starts a loopback-only Worker on port 8797, installs project-scoped Claude/Codex hooks, and opens the dashboard in your browser. Copy the viewing key printed in the terminal into the dashboard, then restart your agent and approve its new hooks if prompted. Keep the terminal open; Ctrl+C stops the local server. Use `--port 8798` if necessary or `--no-browser` in a headless environment. The default local instance is not reachable from another device; use self-hosting for phone/cloud-agent access.
+
+The installer refuses to replace an existing NEXUS hook setup or modify the private AI-BRAIN workspace. It does not install Claude Code or Codex themselves, change system packages, or grant agent trust automatically. Native Windows is not supported by this shell-based installation path.
+
 ## Local development
 
 Requirements: Node.js 22, npm, Python 3.
