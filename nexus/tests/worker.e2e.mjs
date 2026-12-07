@@ -459,3 +459,37 @@ test("LINK CLI: stdin gövde, ask→claim→reply→status→done→purge; çer�
   assert.equal((await run(["whoami"], "codex", { env: { NEXUS_INGEST_KEY: "" } })).code, 1);
   assert.equal((await run(["whoami"], "codex", { env: { NEXUS_LINK_KEY: "z".repeat(40) } })).code, 1);
 });
+
+test("standalone installer: generated Claude and Codex hooks deliver to the isolated Worker", async () => {
+  const project = join(persist, "NexusDemo");
+  mkdirSync(join(project, ".git"), {recursive: true});
+  writeFileSync(join(project, "README.md"), "A synthetic test project.\n");
+  const profileDir = join(persist, "profiles");
+  const env = {...process.env, NEXUS_PROFILE_DIR:profileDir, NEXUS_CONNECT_KEY:KEYS.INGEST_KEY};
+  const installed = execFileSync("python3", [join(root,"connect.py"),"install",project,"--url",BASE], {env,encoding:"utf8"});
+  assert.match(installed,/Connection installed/);
+  const {readFileSync,readdirSync,statSync} = await import("node:fs");
+  const claude = JSON.parse(readFileSync(join(project,".claude/settings.json"),"utf8"));
+  const codex = JSON.parse(execFileSync("python3",["-c","import json,tomllib,sys;print(json.dumps(tomllib.load(open(sys.argv[1],'rb'))))",join(project,".codex/config.toml")],{encoding:"utf8"}));
+  assert.ok(!JSON.stringify(claude).includes(KEYS.INGEST_KEY));
+  assert.ok(!JSON.stringify(codex).includes(KEYS.INGEST_KEY));
+  assert.equal(statSync(join(profileDir,readdirSync(profileDir)[0])).mode & 0o777, 0o600);
+  for (const [source,config] of [["claude",claude],["codex",codex]]) {
+    const sid = "standalone-"+source+"-"+randomBytes(6).toString("hex");
+    const fire = (event, extra={}) => {
+      const command = config.hooks[event][0].hooks[0].command;
+      const result = execFileSync("sh",["-c",command],{cwd:project,env:{...env,NEXUS_INGEST_KEY:"0".repeat(48),NEXUS_INGEST_URL:"https://invalid.example/api/events",NEXUS_CLAUDE_TRANSCRIPT:"0"},input:JSON.stringify({cwd:project,session_id:sid,hook_event_name:event,...extra}),encoding:"utf8"});
+      assert.deepEqual(JSON.parse(result),{});
+    };
+    fire("SessionStart",{model:source==="claude"?"claude-sonnet-5-5":"gpt-5.1-codex"});
+    fire("PostToolUse",{tool_name:"Read",tool_input:{file_path:join(project,"README.md")}});
+    fire("SessionEnd");
+    const hist = await (await fetch(BASE+"/api/history",{headers:{Authorization:"Bearer "+KEYS.VIEW_KEY}})).json();
+    const {createHash} = await import("node:crypto");
+    const id = createHash("sha256").update(sid).digest("hex").slice(0,20);
+    const events = hist.events.filter(x=>x.session===id && x.src===source);
+    assert.ok(events.some(x=>x.event==="session_start"), source+" start");
+    assert.ok(events.some(x=>x.event==="session_end"), source+" end");
+    if(source==="claude") assert.ok(events.some(x=>x.op==="read"&&x.path==="NexusDemo/README.md"));
+  }
+});

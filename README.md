@@ -35,6 +35,18 @@ Open http://127.0.0.1:8787 and authenticate with your local VIEW_KEY. Keep both 
 
 ## Agent integration
 
+### Quick connection (Linux/macOS, Bash-compatible hook shell)
+
+From the NEXUS repository root, run:
+
+```bash
+python3 nexus/connect.py install /path/to/your/project --url https://your-worker.example.com
+```
+
+Enter your own server's ingestion key when prompted. The installer adds both Claude Code and Codex hooks to that project, stores the key in a project-specific file outside Git with owner-only permissions, and refuses to overwrite an existing NEXUS installation. For automation, supply the key through the environment variable `NEXUS_CONNECT_KEY`. Restart the agent and approve the generated hooks if prompted. No other project's hooks or credentials are changed. The existing environment-variable approach below remains available.
+
+### Manual connection
+
 Set NEXUS_DIR to the absolute path of this repository. Review the opt-in hook templates under [examples/](examples/) before enabling them. No hooks are automatically enabled by cloning this repository. From the repository root, run `python3 nexus/bootstrap.py apply /path/to/your/project` only on a project you own and wish to monitor. Review the generated Claude and Codex hook configuration and approve hooks manually when required. Set NEXUS_INGEST_KEY and NEXUS_INGEST_URL (default http://127.0.0.1:8787/api/events) in the agent environment. The telemetry client accepts explicit HTTPS endpoints or loopback HTTP. Link clients use NEXUS_LINK_URL and their own NEXUS_LINK_KEY. Optional graph sync reads a vault you choose via --vault; graph metadata includes filenames and relationships, so review its output before sending.
 
 ## Obsidian
