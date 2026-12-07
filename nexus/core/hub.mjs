@@ -58,13 +58,14 @@ export class NexusHub {
   // Olayları kaydeder ve tüm izleyicilere yayınlar.
   publish(valid) {
     const { fresh, usageChanged } = this.store.ingest(valid);
-    if (fresh.length) {
+    const sockets = this.ctx.getWebSockets();
+    if (fresh.length && sockets.length) {
       const msg = { type: "events", events: fresh };
       if (usageChanged) msg.rollup = this.store.rollup();
       msg.projects = this.store.projects();
       msg.sessions = this.store.sessions();
       const text = JSON.stringify(msg);
-      for (const ws of this.ctx.getWebSockets()) { try { ws.send(text); } catch { /* kapanmış istemci */ } }
+      for (const ws of sockets) { try { ws.send(text); } catch { /* kapanmış istemci */ } }
     }
     return { fresh };
   }

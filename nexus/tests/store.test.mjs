@@ -86,3 +86,47 @@ test("eski usage tablosu ALTER ile yeni sütunlara geçer", () => {
   assert.equal(s.rollup().byAgent[0].requested_model, "haiku");
   new NexusStore(sql); // ikinci açılış: ALTER tekrar denenmez
 });
+
+
+test("retention: normal hook batches never scan usage history or seen paths", () => {
+  const raw = memorySql(), queries = [];
+  const sql = {exec(q,...args) { queries.push(q); return raw.exec(q,...args); }};
+  const s = new NexusStore(sql);
+  s.ingest([usage("u1",{input:3})]);
+  const first = s.rollup();
+  queries.length=0;
+  for(let i=0;i<100;i++) s.ingest([{id:"f"+i,src:"claude",op:"read",path:"P/same.ts",project:"P",session:S,at:at(1)}]);
+  assert.equal(s.rollup(), first);
+  assert.ok(!queries.some(q=>/FROM usage\b|FROM kg_seen\b|OFFSET/i.test(q)), queries.join("\n"));
+  queries.length=0;
+  s.ingest([usage("u2",{input:4})]);
+  assert.equal(s.rollup().byModel[0].input,7);
+  const second=s.rollup();
+  queries.length=0;
+  assert.equal(s.rollup(),second);
+  assert.equal(queries.length,0);
+});
+
+test("retention counts migrate existing rows and survive reopening, duplicate inserts and deletes", () => {
+  const sql=memorySql();
+  const s=new NexusStore(sql);
+  s.ingest([usage("u1",{input:3}),usage("u2",{input:4})]);
+  s.ingest([usage("u1",{input:8})]);
+  assert.equal(s.x("SELECT n FROM nexus_counts WHERE name=?","usage")[0].n,2);
+  assert.equal(s.prune("usage","at","key",1),true);
+  assert.equal(s.x("SELECT COUNT(*) AS n FROM usage")[0].n,1);
+  const reopened=new NexusStore(sql);
+  assert.equal(reopened.x("SELECT n FROM nexus_counts WHERE name=?","usage")[0].n,1);
+  assert.equal(reopened.prune("usage","at","key",1),false);
+  assert.equal(reopened.rollup().byModel[0].requests,1);
+});
+
+test("legacy usage table counter initializes once without losing existing records", () => {
+  const sql=memorySql();
+  const s=new NexusStore(sql);
+  s.ingest([usage("u1",{input:3}),usage("u2",{input:4})]);
+  sql.exec("DROP TABLE nexus_counts").toArray();
+  const reopened=new NexusStore(sql);
+  assert.equal(reopened.x("SELECT n FROM nexus_counts WHERE name=?","usage")[0].n,2);
+  assert.equal(reopened.rollup().byModel[0].input,7);
+});

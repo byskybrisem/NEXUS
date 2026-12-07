@@ -23,7 +23,32 @@ export class NexusStore {
     x("CREATE TABLE IF NOT EXISTS projects (name TEXT PRIMARY KEY,first_seen TEXT,last_seen TEXT,events INTEGER DEFAULT 0)");
     x("CREATE TABLE IF NOT EXISTS kg (project TEXT PRIMARY KEY,hash TEXT,aliases TEXT,updated TEXT,body TEXT)");
     x("CREATE TABLE IF NOT EXISTS kg_seen (path TEXT PRIMARY KEY,project TEXT,kind TEXT,first_seen TEXT)");
+    // Indexed oldest-first pruning; persisted counts avoid scanning whole tables on each hook.
+    for (const [table, col, key] of [["usage","at","key"],["sessions","last_seen","session"],["kg_seen","first_seen","path"]]) {
+      x(`CREATE INDEX IF NOT EXISTS nexus_${table}_retention ON ${table}(${col},${key})`);
+    }
+    x("CREATE INDEX IF NOT EXISTS nexus_seen_project ON kg_seen(project,first_seen DESC,path)");
+    x("CREATE INDEX IF NOT EXISTS nexus_project_recent ON projects(last_seen DESC)");
+    x("CREATE TABLE IF NOT EXISTS nexus_counts (name TEXT PRIMARY KEY,n INTEGER NOT NULL)");
+    for (const table of ["usage","sessions","kg_seen"]) {
+      // Count once when upgrading an existing database, not on every activation.
+      if (!x("SELECT n FROM nexus_counts WHERE name=?", table).length) {
+        x(`INSERT INTO nexus_counts(name,n) SELECT ?,COUNT(*) FROM ${table}`, table);
+      }
+      x(`CREATE TRIGGER IF NOT EXISTS nexus_${table}_insert AFTER INSERT ON ${table} BEGIN UPDATE nexus_counts SET n=n+1 WHERE name='${table}'; END`);
+      x(`CREATE TRIGGER IF NOT EXISTS nexus_${table}_delete AFTER DELETE ON ${table} BEGIN UPDATE nexus_counts SET n=n-1 WHERE name='${table}'; END`);
+    }
     this.cache = null;
+    this.rollupCache = null;
+  }
+
+  prune(table, col, key, limit) {
+    const n = this.x("SELECT n FROM nexus_counts WHERE name=?", table)[0].n;
+    if (n > limit) {
+      this.x(`DELETE FROM ${table} WHERE ${key} IN (SELECT ${key} FROM ${table} ORDER BY ${col},${key} LIMIT ?)`, n-limit);
+      return true;
+    }
+    return false;
   }
 
   // ---- kalıcı bilgi ağı ----
@@ -88,8 +113,8 @@ export class NexusStore {
   // Grafikte olmayan ama ajanın dokunduğu dosyalar kalıcı kalır (indeks yetişince düşer).
   noteSeen(e) {
     if (!e.path || (e.op !== "read" && e.op !== "write") || this.index().paths.has(e.path)) return;
-    this.x("INSERT OR IGNORE INTO kg_seen(path,project,kind,first_seen) VALUES (?,?,?,?)", e.path, e.project, "code", e.at);
-    this.x("DELETE FROM kg_seen WHERE path IN (SELECT path FROM kg_seen ORDER BY first_seen DESC LIMIT -1 OFFSET 3000)");
+    const added = this.x("INSERT OR IGNORE INTO kg_seen(path,project,kind,first_seen) VALUES (?,?,?,?) RETURNING path", e.path, e.project, "code", e.at);
+    if (added.length) this.prune("kg_seen","first_seen","path",3000);
   }
 
   history() {
@@ -99,7 +124,7 @@ export class NexusStore {
   // Yeni olayları kaydeder; yalnızca ilk kez görülenleri döndürür.
   ingest(events, received = new Date().toISOString()) {
     const fresh = [];
-    let usageChanged = false;
+    let usageChanged = false, sessionsChanged = false;
     for (const raw of events) {
       const e = this.canon(raw);
       const event = { ...e, received };
@@ -108,13 +133,16 @@ export class NexusStore {
       fresh.push(event);
       this.noteSeen(event);
       if (event.kind !== "link") this.touchProject(event); // link olayı proje etkinliği sayılmaz
-      if (event.session) this.touchSession(event);
+      if (event.session) { this.touchSession(event); sessionsChanged = true; }
       if (event.event === "usage") usageChanged = this.recordUsage(event) || usageChanged;
     }
     if (fresh.length) {
       this.x("DELETE FROM events WHERE seq <= (SELECT COALESCE(MAX(seq),0)-? FROM events)", EVENT_WINDOW);
-      this.x("DELETE FROM usage WHERE key IN (SELECT key FROM usage ORDER BY at DESC LIMIT -1 OFFSET ?)", USAGE_RETENTION);
-      this.x("DELETE FROM sessions WHERE session IN (SELECT session FROM sessions ORDER BY last_seen DESC LIMIT -1 OFFSET ?)", SESSION_RETENTION);
+      if (usageChanged) {
+        this.prune("usage","at","key",USAGE_RETENTION);
+        this.rollupCache = null;
+      }
+      if (sessionsChanged) this.prune("sessions","last_seen","session",SESSION_RETENTION);
     }
     return { fresh, usageChanged };
   }
@@ -163,17 +191,18 @@ export class NexusStore {
   }
 
   rollup() {
+    if (this.rollupCache) return this.rollupCache;
     const counted = "(u.session IS NULL OR s.source IS NULL OR s.source=u.source)";
     const sums = USAGE_FIELDS.map((f) => `SUM(u.${f}) AS ${f}`).join(",");
     const base = `FROM usage u LEFT JOIN usage_source s ON s.session=u.session WHERE ${counted}`;
-    return {
+    return (this.rollupCache = {
       byModel: this.x(`SELECT u.src,u.model,${sums},COUNT(*) AS requests ${base} GROUP BY u.src,u.model`),
       bySession: this.x(`SELECT u.session,u.project,u.src,u.model,${sums},COUNT(*) AS requests ${base} AND u.session IS NOT NULL GROUP BY u.session,u.model`),
       // Alt ajan başına: istenen (meta.json) ve gerçek (kendi transcript'i) model/efor ayrı; üst ajan modeli çocuğa yazılmaz.
       byAgent: this.x(`SELECT u.session,u.project,u.src,u.agent,MAX(u.agent_name) AS agent_name,MAX(u.requested_model) AS requested_model,MAX(u.requested_effort) AS requested_effort,
         GROUP_CONCAT(DISTINCT u.model) AS models,GROUP_CONCAT(DISTINCT u.effort) AS efforts,${sums},COUNT(*) AS requests ${base} AND u.agent IS NOT NULL GROUP BY u.session,u.agent`),
       excluded: this.x(`SELECT COUNT(*) AS n FROM usage u JOIN usage_source s ON s.session=u.session WHERE s.source<>u.source`)[0].n,
-    };
+    });
   }
 
   sessions() {
