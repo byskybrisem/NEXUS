@@ -1,6 +1,6 @@
 // NEXUS depolama mantığı. `sql` yalnızca exec(query, ...params).toArray() sağlayan bir nesnedir
 // (Durable Object SQLite veya testlerde node:sqlite adaptörü).
-const USAGE_FIELDS = ["input", "output", "cached", "cache_write", "reasoning"];
+import { UsageRollups, USAGE_FIELDS } from "./usage-rollups.mjs";
 export const EVENT_WINDOW = 800;
 const USAGE_RETENTION = 50000;
 const SESSION_RETENTION = 300;
@@ -39,13 +39,20 @@ export class NexusStore {
       x(`CREATE TRIGGER IF NOT EXISTS nexus_${table}_delete AFTER DELETE ON ${table} BEGIN UPDATE nexus_counts SET n=n-1 WHERE name='${table}'; END`);
     }
     this.cache = null;
-    this.rollupCache = null;
+    this.usageRollups = new UsageRollups(x);
   }
 
   prune(table, col, key, limit) {
     const n = this.x("SELECT n FROM nexus_counts WHERE name=?", table)[0].n;
     if (n > limit) {
-      this.x(`DELETE FROM ${table} WHERE ${key} IN (SELECT ${key} FROM ${table} ORDER BY ${col},${key} LIMIT ?)`, n-limit);
+      if (table === "usage") {
+        this.usageRollups.ensure();
+        const removed = this.usageRollups.oldest(n-limit);
+        this.usageRollups.begin();
+        this.x(`DELETE FROM ${table} WHERE ${key} IN (SELECT ${key} FROM ${table} ORDER BY ${col},${key} LIMIT ?)`, n-limit);
+        this.usageRollups.apply(removed.map(row=>[row,-1]));
+        this.usageRollups.finish();
+      } else this.x(`DELETE FROM ${table} WHERE ${key} IN (SELECT ${key} FROM ${table} ORDER BY ${col},${key} LIMIT ?)`, n-limit);
       return true;
     }
     return false;
@@ -140,7 +147,6 @@ export class NexusStore {
       this.x("DELETE FROM events WHERE seq <= (SELECT COALESCE(MAX(seq),0)-? FROM events)", EVENT_WINDOW);
       if (usageChanged) {
         this.prune("usage","at","key",USAGE_RETENTION);
-        this.rollupCache = null;
       }
       if (sessionsChanged) this.prune("sessions","last_seen","session",SESSION_RETENTION);
     }
@@ -176,7 +182,20 @@ export class NexusStore {
   recordUsage(e) {
     const key = e.usage_key || "evt:" + e.id;
     const source = e.usage_src || "hook";
-    if (e.session) this.x("INSERT OR IGNORE INTO usage_source(session,source) VALUES (?,?)", e.session, source);
+    const summary = this.usageRollups;
+    summary.ensure();
+    summary.begin();
+    const changes = [];
+    if (e.session) {
+      const selected = this.x("INSERT OR IGNORE INTO usage_source(session,source) VALUES (?,?) RETURNING session", e.session, source);
+      if (selected.length) {
+        // Legacy rows may predate source selection. Account for the change once.
+        for (const row of summary.sessionRows(e.session)) {
+          changes.push([{...row, selected_source:null},-1], [row,1]);
+        }
+      }
+    }
+    const before = summary.get(key);
     this.x(
       `INSERT INTO usage(key,project,src,session,model,source,input,output,cached,cache_write,reasoning,at,agent,agent_name,effort,requested_model,requested_effort)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -187,22 +206,15 @@ export class NexusStore {
       ...USAGE_FIELDS.map((k) => (k in e ? e[k] : null)), e.at,
       e.agent ?? null, e.agentName ?? null, e.effort ?? null, e.requestedModel ?? null, e.requestedEffort ?? null,
     );
+    const after = summary.get(key);
+    changes.push([before,-1],[after,1]);
+    summary.apply(changes);
+    summary.finish();
     return true;
   }
 
   rollup() {
-    if (this.rollupCache) return this.rollupCache;
-    const counted = "(u.session IS NULL OR s.source IS NULL OR s.source=u.source)";
-    const sums = USAGE_FIELDS.map((f) => `SUM(u.${f}) AS ${f}`).join(",");
-    const base = `FROM usage u LEFT JOIN usage_source s ON s.session=u.session WHERE ${counted}`;
-    return (this.rollupCache = {
-      byModel: this.x(`SELECT u.src,u.model,${sums},COUNT(*) AS requests ${base} GROUP BY u.src,u.model`),
-      bySession: this.x(`SELECT u.session,u.project,u.src,u.model,${sums},COUNT(*) AS requests ${base} AND u.session IS NOT NULL GROUP BY u.session,u.model`),
-      // Alt ajan başına: istenen (meta.json) ve gerçek (kendi transcript'i) model/efor ayrı; üst ajan modeli çocuğa yazılmaz.
-      byAgent: this.x(`SELECT u.session,u.project,u.src,u.agent,MAX(u.agent_name) AS agent_name,MAX(u.requested_model) AS requested_model,MAX(u.requested_effort) AS requested_effort,
-        GROUP_CONCAT(DISTINCT u.model) AS models,GROUP_CONCAT(DISTINCT u.effort) AS efforts,${sums},COUNT(*) AS requests ${base} AND u.agent IS NOT NULL GROUP BY u.session,u.agent`),
-      excluded: this.x(`SELECT COUNT(*) AS n FROM usage u JOIN usage_source s ON s.session=u.session WHERE s.source<>u.source`)[0].n,
-    });
+    return this.usageRollups.read();
   }
 
   sessions() {

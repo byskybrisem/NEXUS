@@ -130,3 +130,75 @@ test("legacy usage table counter initializes once without losing existing record
   assert.equal(reopened.x("SELECT n FROM nexus_counts WHERE name=?","usage")[0].n,2);
   assert.equal(reopened.rollup().byModel[0].input,7);
 });
+
+test("incremental rollups preserve SQL totals, nulls, duplicate keys and distinct agent metadata after reopen", () => {
+  const sql=memorySql(), store=new NexusStore(sql);
+  const A="b".repeat(20), B="c".repeat(20), S2="f".repeat(20);
+  const fields=["input","output","cached","cache_write","reasoning"];
+  const sums=fields.map(f=>"SUM(u."+f+") AS "+f).join(",");
+  const base=" FROM usage u LEFT JOIN usage_source s ON s.session=u.session WHERE (u.session IS NULL OR s.source IS NULL OR s.source=u.source)";
+  const canonical=r=>{
+    const out=structuredClone(r);
+    for(const key of ["byModel","bySession","byAgent"]) {
+      for(const row of out[key]) for(const k of ["models","efforts"]) if(row[k]) row[k]=row[k].split(",").sort().join(",");
+      out[key].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    }
+    return out;
+  };
+  const reference=()=>({
+    byModel:store.x("SELECT u.src,u.model,"+sums+",COUNT(*) AS requests"+base+" GROUP BY u.src,u.model"),
+    bySession:store.x("SELECT u.session,u.project,u.src,u.model,"+sums+",COUNT(*) AS requests"+base+" AND u.session IS NOT NULL GROUP BY u.session,u.model"),
+    byAgent:store.x("SELECT u.session,u.project,u.src,u.agent,MAX(u.agent_name) AS agent_name,MAX(u.requested_model) AS requested_model,MAX(u.requested_effort) AS requested_effort,GROUP_CONCAT(DISTINCT u.model) AS models,GROUP_CONCAT(DISTINCT u.effort) AS efforts,"+sums+",COUNT(*) AS requests"+base+" AND u.agent IS NOT NULL GROUP BY u.session,u.agent"),
+    excluded:store.x("SELECT COUNT(*) AS n FROM usage u JOIN usage_source s ON s.session=u.session WHERE s.source<>u.source")[0].n
+  });
+  const rows=[
+    usage("u1",{usage_key:"k1",input:0,output:2}),
+    usage("u2",{usage_key:"k2",agent:A,model:"claude-sonnet-5-5",effort:"medium",agentName:"worker",requestedModel:"sonnet",input:3}),
+    usage("u3",{usage_key:"k3",agent:A,model:"claude-haiku-5",effort:"low",input:4,cached:20}),
+    usage("u4",{usage_key:"k2",agent:A,model:"claude-opus-5-5",effort:"high",input:8,output:1}),
+    usage("u5",{usage_key:"k4",usage_src:"otel",agent:A,input:100}),
+    usage("u6",{usage_key:"k5",session:S2,agent:B,src:"codex",model:"gpt-5.1-codex",input:5}),
+    usage("u7",{usage_key:"k6",session:null,agent:null,model:null,output:2}),
+    usage("u8",{usage_key:"k3",agent:B,agentName:"explorer",model:"claude-sonnet-5-5",input:9}),
+  ];
+  for(const row of rows) {
+    store.ingest([row]);
+    assert.deepEqual(canonical(store.rollup()),canonical(reference()));
+    const reopened=new NexusStore(sql);
+    assert.deepEqual(canonical(reopened.rollup()),canonical(reference()));
+  }
+  store.prune("usage","at","key",3);
+  assert.deepEqual(canonical(store.rollup()),canonical(reference()));
+  // A pre-optimization Worker can still write raw rows during rollback.
+  store.x("UPDATE usage SET input=99 WHERE key=?","k6");
+  const recovered=new NexusStore(sql);
+  assert.deepEqual(canonical(recovered.rollup()),canonical(reference()));
+});
+
+test("new usage and cold summary reads are indexed; no repeated raw usage table scan", () => {
+  const raw=memorySql(), queries=[];
+  const sql={exec(q,...p){queries.push(q);return raw.exec(q,...p)}};
+  const s=new NexusStore(sql);
+  s.ingest(Array.from({length:100},(_,i)=>usage("u"+i,{usage_key:"k"+i,input:i})));
+  s.rollup();
+  const cold=new NexusStore(sql);
+  queries.length=0;
+  assert.equal(cold.rollup().byModel[0].requests,100);
+  assert.ok(!queries.some(q=>/FROM usage u\b/.test(q)),queries.join("\n"));
+  queries.length=0;
+  cold.ingest([usage("u100",{usage_key:"k100",input:1})]);
+  assert.equal(cold.rollup().byModel[0].requests,101);
+  const rawReads=queries.filter(q=>/FROM usage u\b/.test(q));
+  assert.equal(rawReads.length,2);
+  assert.ok(rawReads.every(q=>/WHERE u\.key=\?/.test(q)),rawReads.join("\n"));
+});
+
+test("legacy source selection reclassifies stored usage exactly once", () => {
+  const sql=memorySql(), s=new NexusStore(sql);
+  s.x("INSERT INTO usage(key,project,src,session,model,source,input,at) VALUES (?,?,?,?,?,?,?,?)","legacy","P","claude",S,"claude-opus-5-5","otel",10,at());
+  const migrated=new NexusStore(sql);
+  assert.equal(migrated.rollup().byModel[0].input,10);
+  migrated.ingest([usage("new",{usage_key:"new",input:2})]);
+  assert.equal(migrated.rollup().byModel[0].input,2);
+  assert.equal(migrated.rollup().excluded,1);
+});
